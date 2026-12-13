@@ -1,7 +1,6 @@
 import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
-import { Command } from "commander";
 import { Box, render, Text, useApp, useInput, useStdin, useStdout } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DetailPanel, HelpPanel, TabBar, TUIHeader } from "../components/index.js";
@@ -9,7 +8,6 @@ import { TABS } from "../components/TabBar.js";
 import { createTUITheme, TUIThemeContext, useTUITheme } from "../components/ui-theme.js";
 import { fetchAgentOverview } from "../utils/agent-sessions.js";
 import { clearDiscoveryCache } from "../utils/discovery-context.js";
-import { errorFactories, requireProjectRoot } from "../utils/errors.js";
 import { formatCount } from "../utils/formatting.js";
 import { readSavedHostPortPlan } from "../utils/host-port-config.js";
 import { findProjectRoot, getPackageVersion } from "../utils/paths.js";
@@ -20,7 +18,6 @@ import { clearMetadataCache, discoverResources, discoverStacks, getResourceMetad
 import { singleFlight } from "../utils/single-flight.js";
 import { createStatusMessageController } from "../utils/status-message.js";
 import { getListRowFromMouseY, getTerminalRuleWidth } from "../utils/terminal-layout.js";
-import { isTiltAvailable } from "../utils/tilt.js";
 import { loadTiltEvents, TiltEventsLoadError } from "../utils/tilt-events.js";
 import { getTiltPollingPort } from "../utils/tilt-startup.js";
 import { formatUiKeyHint } from "../utils/ui-keymap.js";
@@ -653,24 +650,9 @@ export const TUIApp = ({ animated = true }) => {
     return (_jsxs(Box, { flexDirection: "column", height: ttyStdout.rows || 24, children: [header, isSearching && (_jsxs(Box, { paddingX: 1, height: 1, children: [_jsxs(Text, { color: theme.warning, children: ["Search: ", searchQuery, "_"] }), searchStatus && (_jsx(Text, { color: theme.muted, dimColor: theme.dimMuted, bold: theme.boldMuted, children: `   ${searchStatus.summary}` }))] })), searchStatus?.emptyMessage && (_jsx(Box, { paddingX: 1, height: 1, children: _jsx(Text, { color: theme.muted, children: searchStatus.emptyMessage }) })), !isSearching && message && (_jsx(Box, { paddingX: 1, height: 1, children: _jsxs(Text, { color: theme.accent, children: [theme.bannerStart, " ", message, " ", theme.bannerEnd] }) })), !isSearching && !message && showTooltips && !showHelp && (_jsx(Box, { paddingX: 1, height: 1, children: _jsx(Text, { color: theme.muted, dimColor: theme.dimMuted, bold: theme.boldMuted, children: createHelpHint(activeTab, selectedStack, selectedService, showEnabledOnly, theme.ascii) }) })), showHelp && (_jsx(Box, { paddingX: 1, flexGrow: 1, alignItems: "center", justifyContent: "center", children: _jsx(HelpPanel, { activeTab: activeTab, onClose: () => setShowHelp(false) }) })), !showHelp && (_jsxs(_Fragment, { children: [_jsx(Box, { marginTop: 1, children: _jsx(TabBar, { activeTab: activeTab, onTabChange: setActiveTab, terminalWidth: terminalWidth }) }), _jsxs(Box, { flexDirection: "row", paddingX: 1, flexGrow: 1, children: [_jsx(Box, { flexDirection: "column", flexGrow: 1, width: mainPanelWidth, children: _jsx(ScreenComponent, { ...screenProps }) }), showSidebar && (_jsx(Box, { marginLeft: 2, children: _jsx(DetailPanel, { stack: selectedStackData?.stack || null, service: selectedServiceData?.service || null, stackMetadata: selectedStackData?.metadata || null, agent: resolveAgentDetail(agentRoute, selectedServiceData, agentOverview), visible: !!selectedStack || !!selectedService }) }))] }), _jsxs(Box, { ...(theme.ascii ? {} : { borderStyle: "single", borderColor: theme.border }), paddingX: 1, height: 3, flexDirection: "column", marginTop: 1, children: [_jsxs(Box, { justifyContent: "space-between", children: [_jsxs(Text, { color: theme.accent, bold: true, children: [theme.bannerStart, " ", activeTab] }), _jsxs(Text, { color: theme.success, children: [theme.ascii ? "[+]" : "●", " ", services.filter((s) => s.stack).length, " in stack"] }), _jsxs(Text, { color: theme.warning, children: [theme.ascii ? "[-]" : "○", " ", services.filter((s) => !s.stack).length, " no stack"] })] }), _jsxs(Box, { justifyContent: "space-between", children: [_jsxs(Text, { color: theme.muted, children: ["Stacks: ", stacks.length] }), _jsxs(Text, { color: theme.muted, children: ["Services: ", services.length] }), _jsxs(Text, { color: theme.muted, children: [theme.ascii ? "Mouse" : "🖱️", " ", mouseEnabled ? "ON" : "OFF", theme.separator, theme.ascii ? "Info" : "ℹ️", " ", showTooltips ? "ON" : "OFF", theme.separator, _jsx(Text, { color: showEnabledOnly ? theme.success : theme.warning, children: enabledFilterLabel(showEnabledOnly, theme.ascii) }), theme.separator, formatUiKeyHint("help", "Help", theme.ascii), theme.separator, formatUiKeyHint("quit", "Quit", theme.ascii)] })] })] })] }))] }));
 };
 const TUIRoot = ({ animated, highContrast, }) => (_jsx(TUIThemeContext.Provider, { value: createTUITheme(Boolean(highContrast)), children: _jsx(TUIApp, { animated: animated }) }));
-export const uiCommand = new Command("ui")
-    .description("Terminal dashboard to watch and manage your stacks and services")
-    .alias("interactive")
-    .option("-v, --verbose", "Enable verbose output", false)
-    .option("--no-animations", "Disable animations")
-    .option("--high-contrast", "Enable high contrast mode")
-    .addHelpText("after", "\nExamples:\n  flisk ui\n  flisk ui --high-contrast\n  flisk ui --no-animations")
-    .action(async (options) => {
-    if (!process.stdin.isTTY || !process.stdout.isTTY) {
-        errorFactories.interactiveTerminalRequired("flisk ui").exit();
-    }
-    const tiltAvailable = await isTiltAvailable();
-    if (!tiltAvailable) {
-        errorFactories.tiltNotInstalled().exit();
-    }
-    requireProjectRoot();
+export function renderUi(options) {
     // The app has no Static content, so its live layout starts at row 1 in the alternate screen.
     render(_jsx(TUIRoot, { animated: options.animations, highContrast: options.highContrast }), {
         alternateScreen: true,
     });
-});
+}
