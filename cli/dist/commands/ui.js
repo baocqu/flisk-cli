@@ -5,7 +5,7 @@ import { Box, render, Text, useApp, useInput, useStdin, useStdout } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DetailPanel, HelpPanel, TabBar, TUIHeader } from "../components/index.js";
 import { TABS } from "../components/TabBar.js";
-import { createTUITheme, TUIThemeContext, useTUITheme } from "../components/ui-theme.js";
+import { createTUITheme, fitTuiSegments, TUIThemeContext, useTUITheme, } from "../components/ui-theme.js";
 import { fetchAgentOverview } from "../utils/agent-sessions.js";
 import { clearDiscoveryCache } from "../utils/discovery-context.js";
 import { formatCount } from "../utils/formatting.js";
@@ -31,7 +31,7 @@ function searchListForTab(activeTab, selectedStackData, selectedServiceData, sta
     if (activeTab === "overview" || (activeTab === "resources" && !selectedStackData)) {
         return { total: stackCount };
     }
-    if ((activeTab === "files" && !selectedServiceData) || activeTab === "config") {
+    if ((activeTab === "files" || activeTab === "config") && !selectedServiceData) {
         return { total: serviceCount };
     }
     return null;
@@ -320,6 +320,8 @@ export const TUIApp = ({ animated = true }) => {
             setHighlightedIndex(0);
         }
     }, [highlightedIndex, items.length]);
+    const hasSelectedStack = Boolean(selectedStackData);
+    const hasSelectedService = Boolean(selectedServiceData);
     const handleSelect = useCallback((item) => {
         if (activeTab === "overview") {
             setSelectedStack(item.value);
@@ -327,7 +329,7 @@ export const TUIApp = ({ animated = true }) => {
             statusMessage.show(`Selected stack: ${item.value}`, 2000);
         }
         else if (activeTab === "resources") {
-            if (selectedStack && !selectedService) {
+            if (hasSelectedStack) {
                 setSelectedService(item.value);
                 statusMessage.show(`Selected service: ${item.value}`, 2000);
             }
@@ -337,12 +339,13 @@ export const TUIApp = ({ animated = true }) => {
             }
         }
         else if (activeTab === "files") {
-            if (selectedService) {
+            if (hasSelectedService) {
                 setSelectedFile(item.value);
                 statusMessage.show(`Selected file: ${item.label}`, 2000);
             }
             else {
                 setSelectedService(item.value);
+                setSelectedFile(null);
                 statusMessage.show(`Selected service: ${item.value}`, 2000);
             }
         }
@@ -350,7 +353,7 @@ export const TUIApp = ({ animated = true }) => {
             setSelectedService(item.value);
             statusMessage.show(`Viewing config for: ${item.value}`, 2000);
         }
-    }, [activeTab, selectedStack, selectedService, statusMessage]);
+    }, [activeTab, hasSelectedStack, hasSelectedService, statusMessage]);
     const resolveCurrentResource = useCallback(() => {
         if (selectedService) {
             return services.find((s) => s.name === selectedService) ?? null;
@@ -492,6 +495,10 @@ export const TUIApp = ({ animated = true }) => {
             return;
         }
         if (key.escape) {
+            if (searchQuery && searchList) {
+                setSearchQuery("");
+                return;
+            }
             if (selectedFile) {
                 setSelectedFile(null);
                 return;
@@ -502,6 +509,10 @@ export const TUIApp = ({ animated = true }) => {
             }
             if (selectedStack) {
                 setSelectedStack(null);
+                return;
+            }
+            if (searchQuery) {
+                setSearchQuery("");
                 return;
             }
             statusMessage.show("Press q to quit", 2000);
@@ -523,7 +534,8 @@ export const TUIApp = ({ animated = true }) => {
         if (input === "/") {
             setIsSearching(true);
             setSearchQuery("");
-            setMessage("Search: ");
+            statusMessage.dispose();
+            setMessage("");
             return;
         }
         if (input === "m") {
@@ -620,6 +632,34 @@ export const TUIApp = ({ animated = true }) => {
     });
     const showSidebar = terminalWidth > 100;
     const mainPanelWidth = showSidebar ? terminalWidth - 45 : terminalWidth - 4;
+    const footerInnerWidth = Math.max(1, terminalWidth - (theme.ascii ? 2 : 4));
+    const inStackCount = services.filter((s) => s.stack).length;
+    const noStackCount = services.filter((s) => !s.stack).length;
+    const footerRow1Full = footerInnerWidth >= 42;
+    const footerRow2Full = footerInnerWidth >= 76;
+    const compactFooterRow1 = fitTuiSegments([
+        { text: activeTab, color: theme.accent, bold: true },
+        { text: theme.separator, color: theme.muted },
+        { text: `${inStackCount} in stack`, color: theme.success },
+        { text: theme.separator, color: theme.muted },
+        { text: `${noStackCount} no stack`, color: theme.warning },
+    ], footerInnerWidth, theme.ascii);
+    const compactFooterRow2 = fitTuiSegments([
+        { text: `Stacks: ${stacks.length}`, color: theme.muted },
+        { text: theme.separator, color: theme.muted },
+        { text: `Services: ${services.length}`, color: theme.muted },
+        ...(footerInnerWidth >= 50
+            ? [
+                { text: theme.separator, color: theme.muted },
+                {
+                    text: enabledFilterLabel(showEnabledOnly, theme.ascii),
+                    color: showEnabledOnly ? theme.success : theme.warning,
+                },
+            ]
+            : []),
+        { text: theme.separator, color: theme.muted },
+        { text: formatUiKeyHint("quit", "Quit", theme.ascii), color: theme.muted },
+    ], footerInnerWidth, theme.ascii);
     if (loading) {
         return _jsx(LoadingScreen, { message: "Discovering resources...", animated: animated });
     }
@@ -647,7 +687,11 @@ export const TUIApp = ({ animated = true }) => {
         eventLoadError,
         eventSnapshot,
     };
-    return (_jsxs(Box, { flexDirection: "column", height: ttyStdout.rows || 24, children: [header, isSearching && (_jsxs(Box, { paddingX: 1, height: 1, children: [_jsxs(Text, { color: theme.warning, children: ["Search: ", searchQuery, "_"] }), searchStatus && (_jsx(Text, { color: theme.muted, dimColor: theme.dimMuted, bold: theme.boldMuted, children: `   ${searchStatus.summary}` }))] })), searchStatus?.emptyMessage && (_jsx(Box, { paddingX: 1, height: 1, children: _jsx(Text, { color: theme.muted, children: searchStatus.emptyMessage }) })), !isSearching && message && (_jsx(Box, { paddingX: 1, height: 1, children: _jsxs(Text, { color: theme.accent, children: [theme.bannerStart, " ", message, " ", theme.bannerEnd] }) })), !isSearching && !message && showTooltips && !showHelp && (_jsx(Box, { paddingX: 1, height: 1, children: _jsx(Text, { color: theme.muted, dimColor: theme.dimMuted, bold: theme.boldMuted, children: createHelpHint(activeTab, selectedStack, selectedService, showEnabledOnly, theme.ascii) }) })), showHelp && (_jsx(Box, { paddingX: 1, flexGrow: 1, alignItems: "center", justifyContent: "center", children: _jsx(HelpPanel, { activeTab: activeTab, onClose: () => setShowHelp(false) }) })), !showHelp && (_jsxs(_Fragment, { children: [_jsx(Box, { marginTop: 1, children: _jsx(TabBar, { activeTab: activeTab, onTabChange: setActiveTab, terminalWidth: terminalWidth }) }), _jsxs(Box, { flexDirection: "row", paddingX: 1, flexGrow: 1, children: [_jsx(Box, { flexDirection: "column", flexGrow: 1, width: mainPanelWidth, children: _jsx(ScreenComponent, { ...screenProps }) }), showSidebar && (_jsx(Box, { marginLeft: 2, children: _jsx(DetailPanel, { stack: selectedStackData?.stack || null, service: selectedServiceData?.service || null, stackMetadata: selectedStackData?.metadata || null, agent: resolveAgentDetail(agentRoute, selectedServiceData, agentOverview), visible: !!selectedStack || !!selectedService }) }))] }), _jsxs(Box, { ...(theme.ascii ? {} : { borderStyle: "single", borderColor: theme.border }), paddingX: 1, height: 3, flexDirection: "column", marginTop: 1, children: [_jsxs(Box, { justifyContent: "space-between", children: [_jsxs(Text, { color: theme.accent, bold: true, children: [theme.bannerStart, " ", activeTab] }), _jsxs(Text, { color: theme.success, children: [theme.ascii ? "[+]" : "●", " ", services.filter((s) => s.stack).length, " in stack"] }), _jsxs(Text, { color: theme.warning, children: [theme.ascii ? "[-]" : "○", " ", services.filter((s) => !s.stack).length, " no stack"] })] }), _jsxs(Box, { justifyContent: "space-between", children: [_jsxs(Text, { color: theme.muted, children: ["Stacks: ", stacks.length] }), _jsxs(Text, { color: theme.muted, children: ["Services: ", services.length] }), _jsxs(Text, { color: theme.muted, children: [theme.ascii ? "Mouse" : "🖱️", " ", mouseEnabled ? "ON" : "OFF", theme.separator, theme.ascii ? "Info" : "ℹ️", " ", showTooltips ? "ON" : "OFF", theme.separator, _jsx(Text, { color: showEnabledOnly ? theme.success : theme.warning, children: enabledFilterLabel(showEnabledOnly, theme.ascii) }), theme.separator, formatUiKeyHint("help", "Help", theme.ascii), theme.separator, formatUiKeyHint("quit", "Quit", theme.ascii)] })] })] })] }))] }));
+    return (_jsxs(Box, { flexDirection: "column", minHeight: ttyStdout.rows || 24, children: [header, isSearching && (_jsxs(Box, { paddingX: 1, height: 1, flexShrink: 0, children: [_jsxs(Text, { color: theme.warning, children: ["Search: ", searchQuery, "_"] }), searchStatus && (_jsx(Text, { color: theme.muted, dimColor: theme.dimMuted, bold: theme.boldMuted, children: `   ${searchStatus.summary}` }))] })), searchStatus?.emptyMessage && (_jsx(Box, { paddingX: 1, height: 1, flexShrink: 0, children: _jsx(Text, { color: theme.muted, children: searchStatus.emptyMessage }) })), !isSearching && message && (_jsx(Box, { paddingX: 1, height: 1, children: _jsxs(Text, { color: theme.accent, children: [theme.bannerStart, " ", message, " ", theme.bannerEnd] }) })), !isSearching && !message && showTooltips && !showHelp && (_jsx(Box, { paddingX: 1, height: 1, children: _jsx(Text, { color: theme.muted, dimColor: theme.dimMuted, bold: theme.boldMuted, children: createHelpHint(activeTab, selectedStackData?.stack.name ?? null, selectedServiceData?.service.name ?? null, showEnabledOnly, theme.ascii) }) })), showHelp && (_jsx(Box, { paddingX: 1, flexGrow: 1, alignItems: "center", justifyContent: "center", children: _jsx(HelpPanel, { activeTab: activeTab, onClose: () => setShowHelp(false), maxWidth: Math.max(1, terminalWidth - 2) }) })), !showHelp && (_jsxs(_Fragment, { children: [_jsx(Box, { marginTop: 1, children: _jsx(TabBar, { activeTab: activeTab, onTabChange: setActiveTab, terminalWidth: terminalWidth }) }), _jsxs(Box, { flexDirection: "row", paddingX: 1, flexGrow: 1, children: [_jsx(Box, { flexDirection: "column", flexGrow: 1, width: mainPanelWidth, children: _jsx(ScreenComponent, { ...screenProps }) }), showSidebar && (_jsx(Box, { marginLeft: 2, children: _jsx(DetailPanel, { stack: selectedStackData?.stack || null, service: selectedServiceData?.service || null, stackMetadata: selectedStackData?.metadata || null, agent: resolveAgentDetail(agentRoute, selectedServiceData, agentOverview), visible: hasSelectedStack || hasSelectedService }) }))] }), _jsxs(Box, { ...(theme.ascii ? {} : { borderStyle: "single", borderColor: theme.border }), paddingX: 1, flexShrink: 0, flexDirection: "column", marginTop: 1, children: [footerRow1Full ? (_jsxs(Box, { justifyContent: "space-between", children: [_jsxs(Text, { color: theme.accent, bold: true, children: [theme.bannerStart, " ", activeTab] }), _jsxs(Text, { color: theme.success, children: [theme.ascii ? "[+]" : "●", " ", inStackCount, " in stack"] }), _jsxs(Text, { color: theme.warning, children: [theme.ascii ? "[-]" : "○", " ", noStackCount, " no stack"] })] })) : (_jsx(Box, { width: footerInnerWidth, children: _jsx(Text, { wrap: theme.ascii ? undefined : "truncate-end", children: compactFooterRow1.map((segment, index) => (_jsx(Text
+                                    // biome-ignore lint/suspicious/noArrayIndexKey: static ordered footer segments
+                                    , { color: segment.color, bold: segment.bold, children: segment.text }, index))) }) })), footerRow2Full ? (_jsxs(Box, { justifyContent: "space-between", children: [_jsxs(Text, { color: theme.muted, children: ["Stacks: ", stacks.length] }), _jsxs(Text, { color: theme.muted, children: ["Services: ", services.length] }), _jsxs(Text, { color: theme.muted, children: [theme.ascii ? "Mouse" : "🖱️", " ", mouseEnabled ? "ON" : "OFF", theme.separator, theme.ascii ? "Info" : "ℹ️", " ", showTooltips ? "ON" : "OFF", theme.separator, _jsx(Text, { color: showEnabledOnly ? theme.success : theme.warning, children: enabledFilterLabel(showEnabledOnly, theme.ascii) }), theme.separator, formatUiKeyHint("help", "Help", theme.ascii), theme.separator, formatUiKeyHint("quit", "Quit", theme.ascii)] })] })) : (_jsx(Box, { width: footerInnerWidth, children: _jsx(Text, { color: theme.muted, wrap: theme.ascii ? undefined : "truncate-end", children: compactFooterRow2.map((segment, index) => (_jsx(Text
+                                    // biome-ignore lint/suspicious/noArrayIndexKey: static ordered footer segments
+                                    , { color: segment.color, bold: segment.bold, children: segment.text }, index))) }) }))] })] }))] }));
 };
 const TUIRoot = ({ animated, highContrast, }) => (_jsx(TUIThemeContext.Provider, { value: createTUITheme(Boolean(highContrast)), children: _jsx(TUIApp, { animated: animated }) }));
 export function renderUi(options) {
